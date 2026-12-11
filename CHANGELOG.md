@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## 0.10.0
 ### Features
 + Add the `token_store` argument to `Gosund`. Clients that share a token store
   share one token, so that they do not cancel each other's token by logging in.
