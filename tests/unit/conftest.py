@@ -33,15 +33,25 @@ def gosund_timeout(monkeypatch):
 
 @responses.activate
 def _gosund(caching_secs=60, timeout=None):
-    users_login_uri = f'{BASEURL}/users/login'
-    responses.add(
-            responses.POST,
-            users_login_uri,
-            json={'success': True},
-            status=200,
-    )
+    patch_login()
     return Gosund('username', 'password', 'access_id', 'access_key',
             status_cache_seconds=caching_secs, timeout=timeout)
+
+def patch_login(resp_json=None):
+    responses.add(
+            responses.POST,
+            f'{BASEURL}/users/login',
+            json=resp_json or {'success': True},
+            status=200,
+    )
+
+TOKEN_INVALID = {'success': False, 'code': 1010, 'msg': 'token invalid'}
+
+def patch_token_invalid(method, uri, resp_json):
+    # Another login with the same account cancelled our token: Tuya answers
+    # 1010 and the SDK logs in again. The request sent again gets resp_json.
+    responses.add(method, uri, json=TOKEN_INVALID, status=200)
+    responses.add(method, uri, json=resp_json, status=200)
 
 def patch_get_device(device_id, category):
     responses.add(
