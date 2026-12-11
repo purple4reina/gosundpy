@@ -104,8 +104,7 @@ class _TokenStoreOpenAPI(TuyaOpenAPI):
             resp = super().post(path, body)
             if _access_token(resp):
                 self._call_store('save', resp)
-        if _access_token(resp):
-            self.used_token = _access_token(resp)
+        self.used_token = _access_token(resp) or self.used_token
         return resp
 
     def _call_store(self, method, *args):
@@ -113,8 +112,8 @@ class _TokenStoreOpenAPI(TuyaOpenAPI):
         try:
             return getattr(self.token_store, method)(*args)
         except Exception as e:
-            logger.warning(f'unable to {method} token: '
-                    f'[{e.__class__.__name__}] {e}')
+            logger.warning('unable to %s token: [%s] %s', method,
+                    e.__class__.__name__, e)
 
 def _access_token(resp):
     return ((resp or {}).get('result') or {}).get('access_token')
