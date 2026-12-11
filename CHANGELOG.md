@@ -1,6 +1,9 @@
 # CHANGELOG
 
 ## Unreleased
+### Bug Fixes
++ Send a request once more when Tuya says the token is invalid. A login with
+  the same account somewhere else cancels the token and made the request fail.
 
 ## 0.9.0
 ### Features

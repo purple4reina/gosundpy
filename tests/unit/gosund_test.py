@@ -228,3 +228,28 @@ def test_gosund_timeouts(gosund_timeout):
     assert gosund_timeout.timeouts.pop() == 10
     device.get_status()
     assert gosund_timeout.timeouts.pop() == 10
+
+def _patch_token_invalid_then(device_id, resp_json):
+    # Another login with the same account cancelled our token. The SDK logs in
+    # again when it sees code 1010.
+    responses.add(responses.POST, f'{BASEURL}/users/login', json={'success': True})
+    patch_status(device_id, resp_json={
+        'success': False, 'code': 1010, 'msg': 'token invalid'})
+    patch_status(device_id, resp_json=resp_json)
+
+@responses.activate
+def test_gosund_get_device_statuses_token_invalid(gosund, gosund_device):
+    status = [{'code': 'abc', 'value': 123}]
+    _patch_token_invalid_then(gosund_device.device_id, {'success': True,
+        'result': [{'id': gosund_device.device_id, 'status': status}]})
+    assert gosund.get_device_statuses() == {gosund_device.device_id: status}
+
+@responses.activate
+def test_gosund_send_commands_token_invalid(gosund, gosund_device):
+    uri = f'{BASEURL}/devices/{gosund_device.device_id}/commands'
+    responses.add(responses.POST, f'{BASEURL}/users/login', json={'success': True})
+    responses.add(responses.POST, uri, json={
+        'success': False, 'code': 1010, 'msg': 'token invalid'})
+    responses.add(responses.POST, uri, json={'success': True})
+    gosund.send_commands(gosund_device.device_id, [{'code': 'a', 'value': 1}])
+    assert len(responses.calls) == 3   # command, login, command again
