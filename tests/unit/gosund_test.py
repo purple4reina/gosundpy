@@ -1,7 +1,8 @@
 import pytest
 import responses
 
-from conftest import patch_status, patch_get_device, BASEURL
+from conftest import (patch_status, patch_get_device, patch_login,
+        patch_token_invalid, BASEURL, TOKEN_INVALID)
 from gosundpy.exceptions import GosundException
 
 @responses.activate
@@ -228,3 +229,35 @@ def test_gosund_timeouts(gosund_timeout):
     assert gosund_timeout.timeouts.pop() == 10
     device.get_status()
     assert gosund_timeout.timeouts.pop() == 10
+
+@responses.activate
+def test_gosund_get_device_statuses_token_invalid(gosund, gosund_device):
+    status = [{'code': 'abc', 'value': 123}]
+    patch_login()
+    patch_status(gosund_device.device_id, resp_json=TOKEN_INVALID)
+    patch_status(gosund_device.device_id, resp_json={'success': True,
+        'result': [{'id': gosund_device.device_id, 'status': status}]})
+    assert gosund.get_device_statuses() == {gosund_device.device_id: status}
+
+@responses.activate
+def test_gosund_send_commands_token_invalid(gosund, gosund_device):
+    patch_login()
+    patch_token_invalid(responses.POST,
+            f'{BASEURL}/devices/{gosund_device.device_id}/commands',
+            {'success': True})
+    gosund.send_commands(gosund_device.device_id, [{'code': 'a', 'value': 1}])
+    assert len(responses.calls) == 3   # command, login, command again
+
+@responses.activate
+def test_gosund_send_commands_token_invalid_twice(gosund, gosund_device):
+    uri = f'{BASEURL}/devices/{gosund_device.device_id}/commands'
+    patch_login()
+    patch_token_invalid(responses.POST, uri, TOKEN_INVALID)
+    responses.add(responses.POST, uri, json={'success': True})
+    try:
+        gosund.send_commands(gosund_device.device_id, [{'code': 'a', 'value': 1}])
+    except GosundException as e:
+        assert e.args == ("unable to send ['a:1'] command to device: "
+                'token invalid',)
+    else:
+        raise AssertionError('should have raised a GosundException')

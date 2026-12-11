@@ -1,4 +1,5 @@
 from tuya_iot import TuyaOpenAPI, AuthType, TuyaDeviceManager, TuyaOpenMQ
+from tuya_iot.openapi import TUYA_ERROR_CODE_TOKEN_INVALID
 
 from .device import GosundDevice
 from .exceptions import assert_response_success, GosundException
@@ -26,7 +27,7 @@ class Gosund(object):
             self._status_caching = True
 
     def get_device(self, device_id):
-        resp = self.manager.get_device_functions(device_id)
+        resp = self._request(self.manager.get_device_functions, device_id)
         assert_response_success('get device', resp)
         self._add_known_device(device_id)
         return GosundDevice.from_response(resp, device_id, self)
@@ -43,10 +44,20 @@ class Gosund(object):
         results = []
         known_devices = list(self._known_devices.keys())
         for i in range(0, len(self._known_devices), 20):
-            resp = self.manager.get_device_list_status(known_devices[i:i+20])
+            resp = self._request(self.manager.get_device_list_status,
+                    known_devices[i:i+20])
             assert_response_success('get device statuses', resp)
             results.extend(resp.get('result') or [])
         return {device['id']: device['status'] for device in results}
+
+    def _request(self, fn, *args):
+        # A login with the same account cancels the token of every earlier
+        # login. The SDK then logs in again but returns the failed response,
+        # so send the request once more.
+        resp = fn(*args)
+        if resp.get('code') == TUYA_ERROR_CODE_TOKEN_INVALID:
+            resp = fn(*args)
+        return resp
 
     def _add_known_device(self, device_id):
         self._known_devices[device_id] = True
@@ -61,7 +72,7 @@ class Gosund(object):
             self.get_device_statuses.clear_cache()
 
     def send_commands(self, device_id, commands):
-        resp = self.manager.send_commands(device_id, commands)
+        resp = self._request(self.manager.send_commands, device_id, commands)
         codes = [f'{cmd["code"]}:{cmd["value"]}' for cmd in commands]
         assert_response_success(f'send {codes} command to device', resp)
         self._clear_statuses_cache()
