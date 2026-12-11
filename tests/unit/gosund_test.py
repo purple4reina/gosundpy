@@ -234,10 +234,9 @@ def test_gosund_timeouts(gosund_timeout):
 def test_gosund_get_device_statuses_token_invalid(gosund, gosund_device):
     status = [{'code': 'abc', 'value': 123}]
     patch_login()
-    patch_token_invalid(responses.GET,
-            f'{BASEURL}/devices/status?device_ids={gosund_device.device_id}',
-            {'success': True,
-                'result': [{'id': gosund_device.device_id, 'status': status}]})
+    patch_status(gosund_device.device_id, resp_json=TOKEN_INVALID)
+    patch_status(gosund_device.device_id, resp_json={'success': True,
+        'result': [{'id': gosund_device.device_id, 'status': status}]})
     assert gosund.get_device_statuses() == {gosund_device.device_id: status}
 
 @responses.activate
