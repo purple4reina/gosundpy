@@ -1,17 +1,22 @@
+import logging
+
 from tuya_iot import TuyaOpenAPI, AuthType, TuyaDeviceManager, TuyaOpenMQ
-from tuya_iot.openapi import TUYA_ERROR_CODE_TOKEN_INVALID
+from tuya_iot.openapi import (TO_C_CUSTOM_REFRESH_TOKEN_API,
+        TO_C_CUSTOM_TOKEN_API, TUYA_ERROR_CODE_TOKEN_INVALID)
 
 from .device import GosundDevice
 from .exceptions import assert_response_success, GosundException
 from .utils import cache_response, wrap_session_timeout
 
+logger = logging.getLogger('gosundpy')
+
 class Gosund(object):
 
     def __init__(self, username, password, access_id, access_key, country=1,
             endpoint='https://openapi.tuyaus.com', status_cache_seconds=None,
-            timeout=None):
-        self.api = TuyaOpenAPI(endpoint, access_id, access_key,
-                auth_type=AuthType.CUSTOM)
+            timeout=None, token_store=None):
+        self.api = _TokenStoreOpenAPI(token_store, endpoint, access_id,
+                access_key, auth_type=AuthType.CUSTOM)
         if timeout is not None:
             wrap_session_timeout(self.api.session, timeout)
 
@@ -77,3 +82,39 @@ class Gosund(object):
         assert_response_success(f'send {codes} command to device', resp)
         self._clear_statuses_cache()
         return resp
+
+class _TokenStoreOpenAPI(TuyaOpenAPI):
+    # Clients that share a token_store share one token, so that they do not
+    # cancel each other's token by logging in. Before a client logs in or
+    # refreshes the token, it uses the token in the store if that is not the
+    # token it already has. token_store.load() returns the saved login
+    # response or None, and token_store.save(response) saves one.
+
+    def __init__(self, token_store, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.token_store = token_store
+        self.used_token = None
+
+    def post(self, path, body=None):
+        if self.token_store is None or not path.startswith(
+                (TO_C_CUSTOM_TOKEN_API, TO_C_CUSTOM_REFRESH_TOKEN_API)):
+            return super().post(path, body)
+        resp = self._call_store('load')
+        if _access_token(resp) in (None, self.used_token):
+            resp = super().post(path, body)
+            if _access_token(resp):
+                self._call_store('save', resp)
+        if _access_token(resp):
+            self.used_token = _access_token(resp)
+        return resp
+
+    def _call_store(self, method, *args):
+        # If the store fails, log in as if there were no store.
+        try:
+            return getattr(self.token_store, method)(*args)
+        except Exception as e:
+            logger.warning(f'unable to {method} token: '
+                    f'[{e.__class__.__name__}] {e}')
+
+def _access_token(resp):
+    return ((resp or {}).get('result') or {}).get('access_token')

@@ -1,6 +1,12 @@
 # CHANGELOG
 
 ## Unreleased
+### Features
++ Add the `token_store` argument to `Gosund`. Clients that share a token store
+  share one token, so that they do not cancel each other's token by logging in.
+  A token store has `load()`, which returns the saved login response or `None`,
+  and `save(response)`.
+
 ### Bug Fixes
 + Send a request once more when Tuya says the token is invalid. A login with
   the same account somewhere else cancels the token and made the request fail.
